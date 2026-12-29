@@ -16,6 +16,7 @@ class Token:
     head: int
     relation: str
     line: int
+    alphabetic: bool = True
 
 
 Sentence = dict[int, Token]
@@ -68,7 +69,7 @@ def sentences(lines: Iterable[str]) -> Iterator[tuple[str, Sentence]]:
         lemma, pos, relation = fields[2].strip(), fields[4].strip(), fields[8].strip()
         if not lemma or not pos or not relation:
             raise ValueError(f"line {number}: missing lemma, POS or dependency")
-        tokens[index] = Token(lemma, pos, head, relation, number)
+        tokens[index] = Token(lemma, pos, head, relation, number, fields[0].isalpha())
 
     if tokens:  # The last sentence may have no closing tag or trailing newline.
         _validate(tokens)
@@ -78,15 +79,24 @@ def sentences(lines: Iterable[str]) -> Iterator[tuple[str, Sentence]]:
 ADVERB_HEADS = {"V": "advmod_v", "A": "advmod_adj", "R": "advmod_adv"}
 
 
+def pair_at(token: Token, tokens: Sentence, *, allow_obj: bool = False) -> Pair | None:
+    """Resolve the dependency at a single position without shifting word offsets."""
+    if token.head == 0:
+        return None
+    head = tokens[token.head]
+    if token.relation == "amod" and token.pos == "A" and head.pos == "N":
+        return "amod", token.lemma, head.lemma
+    if token.relation == "dobj" or (allow_obj and token.relation == "obj"):
+        if token.pos == "N" and head.pos == "V":
+            return token.relation, head.lemma, token.lemma
+    if token.relation == "advmod" and token.pos == "R" and head.pos in ADVERB_HEADS:
+        return ADVERB_HEADS[head.pos], token.lemma, head.lemma
+    return None
+
+
 def pairs(tokens: Sentence) -> Iterator[Pair]:
     """Order objects after verbs, and modifiers before their heads."""
     for token in tokens.values():
-        if token.head == 0:
-            continue
-        head = tokens[token.head]
-        if token.relation == "amod" and token.pos == "A" and head.pos == "N":
-            yield "amod", token.lemma, head.lemma
-        elif token.relation == "dobj" and token.pos == "N" and head.pos == "V":
-            yield "dobj", head.lemma, token.lemma
-        elif token.relation == "advmod" and token.pos == "R" and head.pos in ADVERB_HEADS:
-            yield ADVERB_HEADS[head.pos], token.lemma, head.lemma
+        pair = pair_at(token, tokens)
+        if pair:
+            yield pair

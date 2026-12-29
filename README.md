@@ -2,7 +2,7 @@
 
 Turn dependency-annotated text into a SQLite database of word and phrase frequencies. The pipeline tracks each input file, replaces outdated counts in one transaction and exports a ranked CSV with association scores.
 
-The original research compared word combinations in different kinds of English writing. To study a phrase like **new model**, we need to know how often its words occur together, how common each word is, and how the counts vary by year. This package builds those reference tables.
+The original research compared word combinations in different kinds of English writing. To study a phrase like **new model**, we need to know how often its words occur together, how common each word is, and how the counts vary by year. This project builds the reference tables and uses them to score new documents.
 
 ## Run the demo
 
@@ -29,6 +29,18 @@ The CSV starts with the following rows.
 | advmod_v | carefully | compare | 1 | 2.0875 |
 
 **Try a rerun.** Repeat the first command. Both files should be skipped and the CSV should be identical. In a copy of the input directory, change `new` to `small` in the lemma column of `b.tsv`. Rerunning against that copy with the same output directory replaces just one file's counts. The frequency of `new model` drops from three to two.
+
+## Score a separate document
+
+The [study package](study) measures diversity, association strength and density for three types of word combinations. Use the reference database you just built and the [annotated target text](examples/targets/editorial.tsv).
+
+```bash
+python -m study analyze examples/targets --reference build/corpus.sqlite3 --output build/study --window 5 --step 2 --years 2012 2013 --min-frequency 1 --density-frequency 1 --min-pmi 2
+```
+
+This small example uses five-word windows. The nine-word text gives three overlapping windows. In each, *new model* occurs once and passes the demo thresholds. See `build/study/documents.csv` for the per-text measures, `summary.csv` for aggregate statistics and `scores.csv` for the evidence behind each pair.
+
+The [study guide](research/README.md) lists the original 300-word settings, optional spaCy annotation and support for existing frequency tables.
 
 ## How it works
 
@@ -70,8 +82,8 @@ The [benchmark](benchmarks/run.py) generates four temporary files with **1,000,0
 | Initial load and export | 4 | 0 | 7.105 s |
 | Unchanged inputs and fresh export | 0 | 4 | 0.374 s |
 
-Measured on Linux with Python 3.12.16 and SQLite 3.55.0. Timings include CLI startup and CSV export, excluding input generation and verification. The data reuse a fixed sentence pattern with 10,000 different object lemmas. Real corpus throughput depends on vocabulary, compression and disk speed.
+Measured for [the initial ETL implementation](https://github.com/chengjiashen/phraseological-complexity-across-registers/tree/33d2fa97fffbea028843c56ce2b1b718fe3c76b4) on Linux with Python 3.12.16 and SQLite 3.55.0. Timings include CLI startup and CSV export, excluding input generation and verification. The data reuse a fixed sentence pattern with 10,000 different object lemmas. Real corpus throughput depends on vocabulary, compression and disk speed.
 
 ## Research background
 
-[Phraseological Complexity across Registers](research/README.md) describes the original study and links to the preserved scripts. This package covers the reference corpus stage. The study's raw-text parsing, moving windows and density analysis remain in the research archive.
+[Phraseological Complexity across Registers](research/README.md) describes the original study and links to the preserved scripts. A [regression test](tests/test_legacy_measures.py) compares 18 measurements with the original scripts using the same synthetic dependency parse.
