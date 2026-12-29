@@ -1,71 +1,77 @@
-# Phraseological Complexity across Registers
+# Corpus ETL Pipeline
 
-## Overview
+Turn dependency-annotated text into a SQLite database of word and phrase frequencies. The pipeline tracks each input file, replaces outdated counts in one transaction and exports a ranked CSV with association scores.
 
-This repository contains the Python scripts and supporting documentation for
-Study 1 of the research project investigating phraseological complexity in
-argumentative and scientific writing produced by expert writers and learners
-of English as a foreign language (EFL).
+The original research compared word combinations in different kinds of English writing. To study a phrase like **new model**, we need to know how often its words occur together, how common each word is, and how the counts vary by year. This package builds those reference tables.
 
-## Research Questions
+## Run the demo
 
-The project addresses four related research questions:
+From the repository root, use Python 3.10+ with SQLite 3.25+ and the two synthetic files in [examples/encow](examples/encow). The demo uses only the standard library. No GPU, language model or corpus download is required.
 
-1. To what extent and in what ways can the selected measures capture patterns
-   of phraseological complexity across registers?
-2. To what extent does phraseological complexity differ between argumentative
-   and scientific writing produced by expert writers?
-3. To what extent do EFL learners demonstrate register sensitivity in their
-   phraseological complexity?
-4. How does this register sensitivity vary across EFL proficiency levels?
+```bash
+python -m corpus_etl examples/encow
+python examples/query.py
+```
 
-## Methodology
-
-The current scripts operationalize phraseological units as dependency-based
-two-word combinations involving three grammatical relations:
-
-- adjectival modifiers (`amod`);
-- adverbial modifiers (`advmod_v`);
-- direct objects (`dobj`).
-
-The project investigates several dimensions of phraseological complexity,
-including:
-
-- **phraseological diversity**, represented by the numbers of combination
-  types and tokens and their type–token ratios;
-- **phraseological sophistication**, represented by pointwise mutual information
-  (MI) scores;
-- **phraseological density**, represented by the frequency of phraseological unitsrelative to text length and to all combinations of
-  the relevant grammatical type. 
-
-To reduce the influence of differences in text length, several measures are
-calculated using a moving-window procedure. The current implementation uses
-300-word windows advanced in increments of 10 words and averages the values
-obtained across the windows of each text.
-
-ENCOW16AX is used as the principal reference corpus for obtaining lemma
-frequencies, combination frequencies, association scores, and dispersion
-information.
-
-## Repository Structure
+The first command creates `build/corpus.sqlite3` and `build/pairs.csv`. The second runs [a SQL window query](examples/top_pairs.sql) to find the most frequent pairs in each year, including ties.
 
 ```text
-phraseological-complexity-across-registers/
-│
-├── Scripts/
-│   ├── README.md
-│   ├── txt_split.py
-│   ├── reference_corpora_processing.py
-│   ├── ENCOW_processing.py
-│   ├── ENCOW_Dispersion.py
-│   ├── types,tokens,ratios.py
-│   ├── MI_comparisons.py
-│   ├── Density.py
-│   └── Discussion.py
-│
-├── data/
-│   └── reference/
-│       └── encow16ax/
-│           └── README.md
-│
-└── README.md
+loaded=2 skipped=0 removed=0
+sentences=4 tokens=17 pairs=9 undated=1
+```
+
+The CSV starts with the following rows.
+
+| Relation | First lemma | Second lemma | Frequency | PMI (bits) |
+| --- | --- | --- | ---: | ---: |
+| amod | new | model | 3 | 2.5025 |
+| dobj | test | model | 2 | 2.5025 |
+| advmod_v | carefully | compare | 1 | 2.0875 |
+
+**Try a rerun.** Repeat the first command. Both files should be skipped and the CSV should be identical. In a copy of the input directory, change `new` to `small` in the lemma column of `b.tsv`. Rerunning against that copy with the same output directory replaces just one file's counts. The frequency of `new model` drops from three to two.
+
+## How it works
+
+| Stage | Implementation | Design choice |
+| --- | --- | --- |
+| Read | [reader.py](corpus_etl/reader.py) | Stream one sentence at a time. Resolve head indices inside that sentence, including the final sentence at end of file. |
+| Load | [load.py](corpus_etl/load.py) | Accumulate counts in batches of about 50,000 tokens. Use SQLite upserts to combine batches. |
+| Reconcile | [schema.sql](corpus_etl/schema.sql) | Keep counts by source. Foreign keys remove the previous contribution of a changed file before its replacement is inserted. |
+| Report | [report.py](corpus_etl/report.py) | Join pair and lemma totals in SQL, calculate pointwise mutual information (PMI) and replace the CSV only after writing it successfully. |
+
+All source updates in a run share one transaction. If a later file contains a broken row or a missing head, the load fails with its path and line number. Earlier updates in that run roll back. CSV export happens after commit and can be retried by running the same command.
+
+## Use your own data
+
+```bash
+python -m corpus_etl data/input --output build/my-corpus
+python examples/query.py build/my-corpus/corpus.sqlite3
+```
+
+Use a dedicated output directory per dataset, outside the input directory. The loader recursively reads UTF-8 `.txt`, `.tsv` and their `.gz` variants. Inputs must follow the [nine-column format](docs/data.md). Raw prose needs dependency annotation first.
+
+- A relative path identifies a source. The SHA-256 digest of its uncompressed bytes and the parser version determine whether to reprocess it.
+- A rerun still reads the inputs to verify their contents and regenerates the report. It skips parsing and database writes for unchanged sources.
+- If a source disappears, the run stops. Add `--prune` to remove its contributions intentionally. An empty input directory is always rejected.
+
+See the [data and metric definitions](docs/data.md) for the tables, annual rates, treatment of missing years and differences from the research scripts.
+
+## Verification
+
+```bash
+python -m unittest discover -s tests -v
+python benchmarks/run.py
+```
+
+The [benchmark](benchmarks/run.py) generates four temporary files with **1,000,000 synthetic tokens**. It checks 200,000 sentences, 600,000 pair occurrences, 20,001 distinct pairs and byte-identical CSVs after a rerun.
+
+| Run | Files parsed | Files skipped | Elapsed time in one local run |
+| --- | ---: | ---: | ---: |
+| Initial load and export | 4 | 0 | 7.105 s |
+| Unchanged inputs and fresh export | 0 | 4 | 0.374 s |
+
+Measured on Linux with Python 3.12.16 and SQLite 3.55.0. Timings include CLI startup and CSV export, excluding input generation and verification. The data reuse a fixed sentence pattern with 10,000 different object lemmas. Real corpus throughput depends on vocabulary, compression and disk speed.
+
+## Research background
+
+[Phraseological Complexity across Registers](research/README.md) describes the original study and links to the preserved scripts. This package covers the reference corpus stage. The study's raw-text parsing, moving windows and density analysis remain in the research archive.

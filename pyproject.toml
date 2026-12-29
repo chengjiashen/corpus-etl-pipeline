@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=65"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "corpus-etl"
+version = "0.1.0"
+description = "Incremental SQLite pipeline for dependency-annotated corpora"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = []
+
+[project.scripts]
+corpus-etl = "corpus_etl.__main__:main"
+
+[tool.setuptools]
+packages = ["corpus_etl"]
+
+[tool.setuptools.package-data]
+corpus_etl = ["schema.sql"]

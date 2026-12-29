@@ -1,0 +1,14 @@
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+*.sqlite*
+*.db
+.env
+.DS_Store
+# Keep locally held corpora outside version control.
+data/**
+!data/**/
+!data/**/README.md

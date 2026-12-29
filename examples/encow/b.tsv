@@ -1,0 +1,12 @@
+<s last_modified="2012">
+Researchers	NNS	researcher	_	N	_	1	2	nsubj
+test	VBP	test	_	V	_	2	0	root
+new	JJ	new	_	A	_	3	4	amod
+models	NNS	model	_	N	_	4	2	dobj
+</s>
+<s last_modified="unknown">
+Researchers	NNS	researcher	_	N	_	1	2	nsubj
+carefully	RB	carefully	_	R	_	2	3	advmod
+compare	VBP	compare	_	V	_	3	0	root
+results	NNS	result	_	N	_	4	3	dobj
+</s>
