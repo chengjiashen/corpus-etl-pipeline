@@ -85,7 +85,7 @@ For large **raw reference** files, `python -m study split data/raw-reference --o
 
 ## Where the original scripts went
 
-The [original files at c5cf8d0](https://github.com/chengjiashen/phraseological-complexity-across-registers/tree/c5cf8d05968348bdbe77ec4578658fe45df1c207/scripts) remain available for reproducing the historical workflow. The table maps all nine scripts to their current implementations.
+The [original files at c5cf8d0](https://github.com/chengjiashen/corpus-etl-pipeline/tree/c5cf8d05968348bdbe77ec4578658fe45df1c207/scripts) remain available for reproducing the historical workflow. The table maps all nine scripts to their current implementations.
 
 | Original | Current implementation |
 | --- | --- |

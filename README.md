@@ -1,6 +1,6 @@
 # Corpus ETL Pipeline
 
-[![Pipeline tests](https://github.com/chengjiashen/phraseological-complexity-across-registers/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/chengjiashen/phraseological-complexity-across-registers/actions/workflows/tests.yml)
+[![Pipeline tests](https://github.com/chengjiashen/corpus-etl-pipeline/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/chengjiashen/corpus-etl-pipeline/actions/workflows/tests.yml)
 **Python 3.10+** · **SQLite** · [Data model](docs/data.md) · [Study guide](research/README.md) · [Benchmark](#benchmark)
 
 Build a searchable reference corpus from dependency-annotated text. The pipeline streams files, updates only changed sources and exports phrase frequencies and association scores. A separate analysis module uses those counts to compare English writing across registers.
@@ -79,4 +79,4 @@ The [benchmark](benchmarks/run.py) generates **1,000,000 synthetic tokens** acro
 | Initial load and export | 4 | 0 | 5.910 s |
 | Unchanged inputs and fresh export | 0 | 4 | 0.270 s |
 
-One [local run](https://github.com/chengjiashen/phraseological-complexity-across-registers/tree/e10c5259a7473642a017c79c1afa88aeb7bc5410) on Linux with Python 3.12.16 and SQLite 3.55.0. Times include CLI startup and CSV export, excluding input generation and validation. The synthetic data repeat one sentence pattern with 10,000 object lemmas. Real corpus throughput depends on vocabulary, compression and disk speed.
+One [local run](https://github.com/chengjiashen/corpus-etl-pipeline/tree/e10c5259a7473642a017c79c1afa88aeb7bc5410) on Linux with Python 3.12.16 and SQLite 3.55.0. Times include CLI startup and CSV export, excluding input generation and validation. The synthetic data repeat one sentence pattern with 10,000 object lemmas. Real corpus throughput depends on vocabulary, compression and disk speed.
