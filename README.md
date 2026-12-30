@@ -1,89 +1,82 @@
 # Corpus ETL Pipeline
 
-Turn dependency-annotated text into a SQLite database of word and phrase frequencies. The pipeline tracks each input file, replaces outdated counts in one transaction and exports a ranked CSV with association scores.
+[![Pipeline tests](https://github.com/chengjiashen/phraseological-complexity-across-registers/actions/workflows/tests.yml/badge.svg?branch=main)](https://github.com/chengjiashen/phraseological-complexity-across-registers/actions/workflows/tests.yml)
+**Python 3.10+** · **SQLite** · [Data model](docs/data.md) · [Study guide](research/README.md) · [Benchmark](#benchmark)
 
-The original research compared word combinations in different kinds of English writing. To study a phrase like **new model**, we need to know how often its words occur together, how common each word is, and how the counts vary by year. This project builds the reference tables and uses them to score new documents.
+Build a searchable reference corpus from dependency-annotated text. The pipeline streams files, updates only changed sources and exports phrase frequencies and association scores. A separate analysis module uses those counts to compare English writing across registers.
 
-## Run the demo
+## Quick start
 
-From the repository root, use Python 3.10+ with SQLite 3.25+ and the two synthetic files in [examples/encow](examples/encow). The demo uses only the standard library. No GPU, language model or corpus download is required.
+Run from the repository root with Python 3.10+ and SQLite 3.25+. The included sample uses the standard library and synthetic annotations. No downloads or GPU are needed.
 
 ```bash
 python -m corpus_etl examples/encow
 python examples/query.py
 ```
 
-The first command creates `build/corpus.sqlite3` and `build/pairs.csv`. The second runs [a SQL window query](examples/top_pairs.sql) to find the most frequent pairs in each year, including ties.
+The first command loads two files into `build/corpus.sqlite3` and exports `build/pairs.csv`. The [SQL query](examples/top_pairs.sql) then ranks phrases by year, keeping ties.
 
-```text
-loaded=2 skipped=0 removed=0
-sentences=4 tokens=17 pairs=9 undated=1
-```
+| Phrase | Dependency | Occurrences | Pointwise mutual information (bits) |
+| --- | --- | ---: | ---: |
+| new model | amod | 3 | 2.5025 |
+| test model | dobj | 2 | 2.5025 |
+| carefully compare | advmod_v | 1 | 2.0875 |
 
-The CSV starts with the following rows.
+These are the first three rows of the CSV, with the two lemma columns combined for display.
 
-| Relation | First lemma | Second lemma | Frequency | PMI (bits) |
-| --- | --- | --- | ---: | ---: |
-| amod | new | model | 3 | 2.5025 |
-| dobj | test | model | 2 | 2.5025 |
-| advmod_v | carefully | compare | 1 | 2.0875 |
+## How updates work
 
-**Try a rerun.** Repeat the first command. Both files should be skipped and the CSV should be identical. In a copy of the input directory, change `new` to `small` in the lemma column of `b.tsv`. Rerunning against that copy with the same output directory replaces just one file's counts. The frequency of `new model` drops from three to two.
-
-## Score a separate document
-
-The [study package](study) measures diversity, association strength and density for three types of word combinations. Use the reference database you just built and the [annotated target text](examples/targets/editorial.tsv).
-
-```bash
-python -m study analyze examples/targets --reference build/corpus.sqlite3 --output build/study --window 5 --step 2 --years 2012 2013 --min-frequency 1 --density-frequency 1 --min-pmi 2
-```
-
-This small example uses five-word windows. The nine-word text gives three overlapping windows. In each, *new model* occurs once and passes the demo thresholds. See `build/study/documents.csv` for the per-text measures, `summary.csv` for aggregate statistics and `scores.csv` for the evidence behind each pair.
-
-The [study guide](research/README.md) lists the original 300-word settings, optional spaCy annotation and support for existing frequency tables.
-
-## How it works
-
-| Stage | Implementation | Design choice |
+| Stage | Implementation | Behavior |
 | --- | --- | --- |
-| Read | [reader.py](corpus_etl/reader.py) | Stream one sentence at a time. Resolve head indices inside that sentence, including the final sentence at end of file. |
-| Load | [load.py](corpus_etl/load.py) | Accumulate counts in batches of about 50,000 tokens. Use SQLite upserts to combine batches. |
-| Reconcile | [schema.sql](corpus_etl/schema.sql) | Keep counts by source. Foreign keys remove the previous contribution of a changed file before its replacement is inserted. |
-| Report | [report.py](corpus_etl/report.py) | Join pair and lemma totals in SQL, calculate pointwise mutual information (PMI) and replace the CSV only after writing it successfully. |
+| Parse | [reader.py](corpus_etl/reader.py) | Stream one sentence at a time, validate token indices and resolve dependency pairs. |
+| Load | [load.py](corpus_etl/load.py) | Check file digests and parser versions. Flush batches of about 50,000 tokens using SQLite upserts. |
+| Aggregate | [schema.sql](corpus_etl/schema.sql) | Track each file's contribution to lemma counts, pair counts and annual rates. |
+| Export | [report.py](corpus_etl/report.py) | Join counts in SQL, calculate association scores and replace the CSV after a successful write. |
 
-All source updates in a run share one transaction. If a later file contains a broken row or a missing head, the load fails with its path and line number. Earlier updates in that run roll back. CSV export happens after commit and can be retried by running the same command.
+**Rerun the first command.** The log should show `loaded=0 skipped=2 removed=0`. The loader checks both files and regenerates the same CSV. When one file changes, the loader replaces just its counts. A malformed record rolls back the entire load and reports the file and line number.
 
-## Use your own data
+<details>
+<summary>Use your own data or test a changed file</summary>
+
+Use a dedicated output directory per dataset, outside the input directory. The loader recursively reads UTF-8 `.txt`, `.tsv` and their `.gz` variants in the [nine-column format](docs/data.md). For raw prose, start with [optional spaCy annotation](research/README.md#optional-preparation-of-raw-text).
 
 ```bash
 python -m corpus_etl data/input --output build/my-corpus
 python examples/query.py build/my-corpus/corpus.sqlite3
 ```
 
-Use a dedicated output directory per dataset, outside the input directory. The loader recursively reads UTF-8 `.txt`, `.tsv` and their `.gz` variants. Inputs must follow the [nine-column format](docs/data.md). Raw prose needs dependency annotation first.
+To test an update, copy the two example files to `data/input` and run the commands above. Change the lemma `new` to `small` in column three of `b.tsv` and rerun. The frequency of *new model* drops from three to two.
 
-- A relative path identifies a source. The SHA-256 digest of its uncompressed bytes and the parser version determine whether to reprocess it.
-- A rerun still reads the inputs to verify their contents and regenerates the report. It skips parsing and database writes for unchanged sources.
-- If a source disappears, the run stops. Add `--prune` to remove its contributions intentionally. An empty input directory is always rejected.
+A source is identified by its relative path. The loader hashes the uncompressed bytes with SHA-256. Missing files stop the load unless you pass `--prune` to remove their counts. An empty input directory is always rejected. If CSV export fails after the database commits, correct the output path or permissions and rerun.
 
-See the [data and metric definitions](docs/data.md) for the tables, annual rates, treatment of missing years and differences from the research scripts.
+</details>
 
-## Verification
+## Score a separate document
+
+The [analysis package](study) measures diversity, association strength and density in moving windows. Use the database from the quick start and the [nine-word target document](examples/targets/editorial.tsv).
+
+```bash
+python -m study analyze examples/targets --reference build/corpus.sqlite3 \
+  --output build/study --window 5 --step 2 --years 2012 2013 \
+  --min-frequency 1 --density-frequency 1 --min-pmi 2
+```
+
+The example uses three overlapping five-word windows. The pair *new model* occurs once in each window and meets the demo thresholds. See `build/study/documents.csv` for per-text measures, `summary.csv` for aggregate statistics and `scores.csv` for the evidence behind each pair.
+
+The [original study](research/README.md) used 300-word windows with a step of 10. A [regression test](tests/test_legacy_measures.py) compares 18 measurements with the original scripts on a fixed synthetic parse.
+
+## Benchmark
 
 ```bash
 python -m unittest discover -s tests -v
 python benchmarks/run.py
 ```
 
-The [benchmark](benchmarks/run.py) generates four temporary files with **1,000,000 synthetic tokens**. It checks 200,000 sentences, 600,000 pair occurrences, 20,001 distinct pairs and byte-identical CSVs after a rerun.
+The [benchmark](benchmarks/run.py) generates **1,000,000 synthetic tokens** across four files. It verifies 200,000 sentences, 600,000 pair occurrences, 20,001 distinct pairs and byte-identical CSVs on rerun.
 
-| Run | Files parsed | Files skipped | Elapsed time in one local run |
+| Run | Files parsed | Files skipped | Elapsed time |
 | --- | ---: | ---: | ---: |
-| Initial load and export | 4 | 0 | 7.105 s |
-| Unchanged inputs and fresh export | 0 | 4 | 0.374 s |
+| Initial load and export | 4 | 0 | 5.910 s |
+| Unchanged inputs and fresh export | 0 | 4 | 0.270 s |
 
-Measured for [the initial ETL implementation](https://github.com/chengjiashen/phraseological-complexity-across-registers/tree/33d2fa97fffbea028843c56ce2b1b718fe3c76b4) on Linux with Python 3.12.16 and SQLite 3.55.0. Timings include CLI startup and CSV export, excluding input generation and verification. The data reuse a fixed sentence pattern with 10,000 different object lemmas. Real corpus throughput depends on vocabulary, compression and disk speed.
-
-## Research background
-
-[Phraseological Complexity across Registers](research/README.md) describes the original study and links to the preserved scripts. A [regression test](tests/test_legacy_measures.py) compares 18 measurements with the original scripts using the same synthetic dependency parse.
+One [local run](https://github.com/chengjiashen/phraseological-complexity-across-registers/tree/e10c5259a7473642a017c79c1afa88aeb7bc5410) on Linux with Python 3.12.16 and SQLite 3.55.0. Times include CLI startup and CSV export, excluding input generation and validation. The synthetic data repeat one sentence pattern with 10,000 object lemmas. Real corpus throughput depends on vocabulary, compression and disk speed.
